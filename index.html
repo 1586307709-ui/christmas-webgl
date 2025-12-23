@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Holographic Holiday | Interactive WebGL</title>
+    <style>
+        /* --- 1. Visual Identity: Holographic Theme --- */
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@200;400;600&display=swap');
+
+        :root {
+            --bg-gradient: radial-gradient(circle at center, #1a0b2e 0%, #000000 100%);
+            --holo-gold: #FFD700;
+            --holo-cyan: #00FFFF;
+            --glass-panel: rgba(255, 255, 255, 0.05);
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: var(--bg-gradient);
+            font-family: 'Montserrat', sans-serif;
+            color: white;
+            user-select: none;
+        }
+
+        /* Loading Screen */
+        #loader {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #000;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 1s ease-out;
+        }
+        .spinner {
+            width: 50px; height: 50px;
+            border: 2px solid rgba(255,255,255,0.1);
+            border-top: 2px solid var(--holo-gold);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            box-shadow: 0 0 20px var(--holo-gold);
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* HUD UI */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        h1 {
+            position: absolute;
+            top: 30px; width: 100%;
+            text-align: center;
+            font-weight: 200;
+            font-size: 3rem;
+            letter-spacing: 0.2em;
+            background: linear-gradient(135deg, #fff 0%, var(--holo-gold) 50%, var(--holo-cyan) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 10px rgba(255,215,0,0.5));
+            margin: 0;
+        }
+
+        /* Debug / Status Indicator */
+        .status-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(10px);
+            padding: 15px 25px;
+            border-left: 3px solid var(--holo-cyan);
+            border-radius: 0 10px 10px 0;
+            font-family: monospace;
+            font-size: 14px;
+            color: rgba(255,255,255,0.8);
+            transition: all 0.3s;
+        }
+        .status-value {
+            color: var(--holo-cyan);
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        /* Upload Button - Enhanced */
+        .upload-wrapper {
+            position: absolute;
+            bottom: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            pointer-events: auto;
+        }
+        .holo-btn {
+            background: var(--glass-panel);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: #fff;
+            padding: 15px 40px;
+            border-radius: 50px;
+            font-size: 14px;
+            letter-spacing: 2px;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            position: relative;
+            overflow: hidden;
+        }
+        .holo-btn:hover {
+            background: rgba(255, 215, 0, 0.15);
+            border-color: var(--holo-gold);
+            box-shadow: 0 0 25px rgba(255, 215, 0, 0.4);
+            transform: scale(1.05);
+        }
+        .holo-btn::after {
+            content: '';
+            position: absolute;
+            top: -50%; left: -50%; width: 200%; height: 200%;
+            background: linear-gradient(45deg, transparent, rgba(255,255,255,0.1), transparent);
+            transform: rotate(45deg);
+            animation: shimmer 3s infinite;
+        }
+        @keyframes shimmer { 0% { transform: translateX(-100%) rotate(45deg); } 100% { transform: translateX(100%) rotate(45deg); } }
+
+        /* Hidden Elements */
+        #webcam { position: absolute; opacity: 0; pointer-events: none; }
+        input[type="file"] { display: none; }
+        .hidden { opacity: 0; pointer-events: none; }
+
+    </style>
+
+    <!-- Import Map -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+            "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+        }
+    }
+    </script>
+</head>
+<body>
+
+    <!-- Loader -->
+    <div id="loader">
+        <div class="spinner"></div>
+        <div style="margin-top: 20px; letter-spacing: 3px; font-size: 12px; color: #888;">INITIALIZING HOLOGRAPHIC SYSTEM</div>
+    </div>
+
+    <!-- HUD -->
+    <div id="ui-layer">
+        <h1>MERRY CHRISTMAS</h1>
+
+        <div class="status-panel">
+            <div>SYSTEM: <span id="sys-status" style="color:#0f0">ONLINE</span></div>
+            <div style="margin-top:5px;">GESTURE: <span id="gesture-display" class="status-value">DETECTING...</span></div>
+        </div>
+
+        <div class="upload-wrapper">
+            <button class="holo-btn" onclick="document.getElementById('file-input').click()">Upload Memory</button>
+            <input type="file" id="file-input" accept="image/*">
+        </div>
+    </div>
+
+    <!-- Webcam Logic -->
+    <video id="webcam" autoplay playsinline></video>
+
+    <!-- App Logic -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+
+        // --- 1. CONFIGURATION & STATE ---
+        const CONFIG = {
+            colors: [0xFFD700, 0x990022, 0x008855, 0x00FFFF], // Gold, Velvet Red, Emerald, Cyber Cyan
+            particleCount: 1200,
+            dustCount: 3000,
+            cameraDefault: new THREE.Vector3(0, 2, 50)
+        };
+
+        const STATE = {
+            mode: 'TREE', // TREE, SCATTER, FOCUS
+            targetPhoto: null,
+            handRotation: { x: 0, y: 0 },
+            time: 0,
+            cameraLookAt: new THREE.Vector3(0, 5, 0)
+        };
+
+        // --- 2. GESTURE DEBOUNCER (Stabilization Algorithm) ---
+        class GestureIntegrator {
+            constructor(threshold = 5) {
+                this.history = [];
+                this.threshold = threshold;
+                this.currentStable = 'NONE';
+            }
+
+            update(newGesture) {
+                this.history.push(newGesture);
+                if (this.history.length > this.threshold) {
+                    this.history.shift();
+                }
+
+                // Check if all gestures in history are the same
+                const allSame = this.history.every(g => g === newGesture);
+
+                if (allSame && newGesture !== this.currentStable) {
+                    this.currentStable = newGesture;
+                    return true; // State changed
+                }
+                return false;
+            }
+
+            getGesture() {
+                return this.currentStable;
+            }
+        }
+        const gestureAI = new GestureIntegrator(5); // 5 frames consistency required
+
+        // --- 3. SCENE SETUP ---
+        const scene = new THREE.Scene();
+        // Fog for depth
+        scene.fog = new THREE.FogExp2(0x1a0b2e, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.copy(CONFIG.cameraDefault);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        document.body.appendChild(renderer.domElement);
+
+        // --- 4. LIGHTING & POST PROCESSING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.2);
+        scene.add(ambientLight);
+
+        // Holographic Rim Lights
+        const light1 = new THREE.SpotLight(0xFFD700, 800);
+        light1.position.set(30, 50, 30);
+        scene.add(light1);
+
+        const light2 = new THREE.PointLight(0x00FFFF, 10, 50); // Cyber Cyan Fill
+        light2.position.set(-20, 10, -20);
+        scene.add(light2);
+
+        // Post Processing - Warm & Strong Bloom
+        const renderScene = new RenderPass(scene, camera);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.5, 0.85); // Strength 1.5
+        bloomPass.threshold = 0;
+        bloomPass.strength = 1.8; // Boosted bloom for "Holographic" feel
+        bloomPass.radius = 0.5;
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        // --- 5. PARTICLE SYSTEM ---
+        const particleGroup = new THREE.Group();
+        scene.add(particleGroup);
+
+        const particles = [];
+        const boxGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+        const sphereGeo = new THREE.SphereGeometry(0.4, 16, 16);
+
+        // Materials with Emissive for Glow
+        const materials = CONFIG.colors.map(c =>
+            new THREE.MeshPhysicalMaterial({
+                color: c,
+                emissive: c,
+                emissiveIntensity: 0.5,
+                metalness: 0.9,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.9
+            })
+        );
+
+        // Init Particles
+        for(let i=0; i<CONFIG.particleCount; i++) {
+            const isBox = Math.random() > 0.5;
+            const mat = materials[Math.floor(Math.random() * materials.length)];
+            const mesh = new THREE.Mesh(isBox ? boxGeo : sphereGeo, mat.clone()); // Clone to animate opacity individually
+
+            // Tree Spiral Calculation
+            const angle = i * 0.2;
+            const h = 25 - (i / CONFIG.particleCount) * 25; // Height: 25 -> 0
+
+            // FIX: Invert radius logic.
+            // Previous: r = (h/25)*12 + 0.5 (Wide top, narrow bottom)
+            // Fixed: r = ((25-h)/25)*12 + 0.5 (Narrow top, wide bottom)
+            const r = ((25 - h) / 25) * 12 + 0.5;
+
+            const treePos = new THREE.Vector3(
+                Math.cos(angle) * r,
+                h - 10,
+                Math.sin(angle) * r
+            );
+
+            // Scatter Pos (Random Cloud)
+            const scatterPos = new THREE.Vector3(
+                (Math.random()-0.5) * 60,
+                (Math.random()-0.5) * 60,
+                (Math.random()-0.5) * 60
+            );
+
+            // Random Phase for Twinkle
+            const twinklePhase = Math.random() * Math.PI * 2;
+
+            mesh.position.copy(treePos);
+            mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, 0);
+
+            particleGroup.add(mesh);
+
+            particles.push({
+                mesh,
+                treePos,
+                scatterPos,
+                twinklePhase,
+                type: 'ORNAMENT',
+                velocity: new THREE.Vector3((Math.random()-0.5)*0.05, (Math.random()-0.5)*0.05, (Math.random()-0.5)*0.05)
+            });
+        }
+
+        // Star on Top
+        const starGeo = new THREE.IcosahedronGeometry(1.5, 0);
+        const starMat = new THREE.MeshBasicMaterial({ color: 0xFFFFFF, wireframe: true });
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.set(0, 16, 0);
+
+        // Inner glowing core for star
+        const starCore = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(0.8, 0),
+            new THREE.MeshBasicMaterial({ color: 0xFFD700 })
+        );
+        star.add(starCore);
+        particleGroup.add(star);
+
+        // --- 6. ANIMATION LOOP ---
+        function updateParticles(dt) {
+            const lerpSpeed = 4.0 * dt; // Smooth transitions
+
+            // Global Group Rotation (Hand Control)
+            if (STATE.mode !== 'FOCUS') {
+                particleGroup.rotation.y = THREE.MathUtils.lerp(particleGroup.rotation.y, STATE.handRotation.y * 2, 0.1);
+                particleGroup.rotation.x = THREE.MathUtils.lerp(particleGroup.rotation.x, STATE.handRotation.x * 0.5, 0.1);
+
+                // Add auto rotation in TREE mode
+                if (STATE.mode === 'TREE') particleGroup.rotation.y += 0.005;
+            }
+
+            particles.forEach((p, i) => {
+                let targetPos = new THREE.Vector3();
+
+                // 1. Calculate Target Position based on Mode
+                if (STATE.mode === 'TREE') {
+                    targetPos.copy(p.treePos);
+                    // Gentle breathing
+                    targetPos.y += Math.sin(STATE.time * 2 + p.treePos.x) * 0.05;
+                } else if (STATE.mode === 'SCATTER') {
+                    // Floating Sine Wave effect (Gravity-less)
+                    targetPos.copy(p.scatterPos);
+                    targetPos.y += Math.sin(STATE.time + i) * 2.0;
+                } else if (STATE.mode === 'FOCUS') {
+                     // In focus mode, particles form a backdrop
+                     if (p.type === 'PHOTO') {
+                         targetPos.copy(p.treePos); // Keep photo in relative tree pos, camera moves to IT
+                     } else {
+                         targetPos.copy(p.scatterPos).multiplyScalar(1.5); // Push others away
+                     }
+                }
+
+                // 2. Apply Position Lerp
+                p.mesh.position.lerp(targetPos, lerpSpeed);
+
+                // 3. Twinkle Shader Logic (JS Simulation)
+                // Sine wave opacity: Base 0.5 + 0.5 * sin(time + phase)
+                const twinkle = 0.4 + 0.6 * Math.sin(STATE.time * 3 + p.twinklePhase);
+                p.mesh.material.emissiveIntensity = twinkle;
+                p.mesh.scale.setScalar(0.8 + 0.2 * twinkle); // Slight scale pulse
+
+                // 4. Rotation
+                p.mesh.rotation.x += 0.01;
+                p.mesh.rotation.y += 0.01;
+            });
+
+            // Camera Dolly Logic for FOCUS Mode
+            if (STATE.mode === 'FOCUS' && STATE.targetPhoto) {
+                // Get World Position of the photo
+                const targetWorldPos = new THREE.Vector3();
+                STATE.targetPhoto.mesh.getWorldPosition(targetWorldPos);
+
+                // Calculate ideal camera position (in front of photo)
+                // We want to be slightly "Z" away from the photo relative to the origin
+                const offset = targetWorldPos.clone().normalize().multiplyScalar(5); // 5 units in front
+                const camDest = targetWorldPos.clone().add(offset);
+                camDest.y += 1; // Slight tilt up
+
+                camera.position.lerp(camDest, 0.05);
+
+                // Smooth LookAt
+                STATE.cameraLookAt.lerp(targetWorldPos, 0.05);
+                camera.lookAt(STATE.cameraLookAt);
+
+                // Stop scene rotation to stabilize view
+                // particleGroup.rotation.y won't update
+            } else {
+                // Return to default
+                camera.position.lerp(CONFIG.cameraDefault, 0.05);
+                STATE.cameraLookAt.lerp(new THREE.Vector3(0,5,0), 0.05);
+                camera.lookAt(STATE.cameraLookAt);
+            }
+
+            // Star Animation
+            star.rotation.y -= 0.02;
+            star.scale.setScalar(1 + Math.sin(STATE.time * 5) * 0.1);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = 0.016;
+            STATE.time += dt;
+
+            updateParticles(dt);
+            composer.render();
+
+            if(webcamRunning && handLandmarker) predictWebcam();
+        }
+
+        // --- 7. COMPUTER VISION & LOGIC ---
+        let handLandmarker = undefined;
+        let webcamRunning = false;
+        const video = document.getElementById('webcam');
+        const gestureDisplay = document.getElementById('gesture-display');
+
+        async function initVision() {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+            );
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+                    delegate: "GPU"
+                },
+                runningMode: "VIDEO",
+                numHands: 1
+            });
+
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+            video.addEventListener("loadeddata", () => {
+                webcamRunning = true;
+                document.getElementById('loader').style.opacity = 0;
+                setTimeout(()=>document.getElementById('loader').remove(), 1000);
+            });
+        }
+
+        let lastVideoTime = -1;
+        function predictWebcam() {
+            if (lastVideoTime === video.currentTime) return;
+            lastVideoTime = video.currentTime;
+
+            const results = handLandmarker.detectForVideo(video, performance.now());
+
+            if (results.landmarks && results.landmarks.length > 0) {
+                const lm = results.landmarks[0];
+
+                // 1. Interaction Mapping (Palm)
+                const palmX = lm[9].x;
+                const palmY = lm[9].y;
+                STATE.handRotation.y = (palmX - 0.5) * -Math.PI * 1.5; // Amplified
+                STATE.handRotation.x = (palmY - 0.5) * Math.PI * 0.5;
+
+                // 2. Gesture Logic (Relaxed & Debounced)
+                const thumbTip = lm[4];
+                const indexTip = lm[8];
+                const wrist = lm[0];
+                const tips = [lm[8], lm[12], lm[16], lm[20]];
+
+                // Calculate Metrics
+                const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+                let avgDist = 0;
+                tips.forEach(t => avgDist += Math.hypot(t.x - wrist.x, t.y - wrist.y));
+                avgDist /= 4;
+
+                // Detect Raw Gesture
+                let rawGesture = 'NONE';
+                if (pinchDist < 0.08) rawGesture = 'PINCH'; // Relaxed from 0.05
+                else if (avgDist < 0.35) rawGesture = 'FIST'; // Relaxed from 0.25
+                else if (avgDist > 0.45) rawGesture = 'OPEN'; // Relaxed from 0.4
+
+                // Stabilize
+                if (gestureAI.update(rawGesture)) {
+                    const stableGesture = gestureAI.getGesture();
+                    gestureDisplay.innerText = stableGesture;
+
+                    // State Transition
+                    if (stableGesture === 'PINCH' && STATE.mode !== 'FOCUS') {
+                         triggerFocusMode();
+                    } else if (stableGesture === 'FIST') {
+                        STATE.mode = 'TREE';
+                        STATE.targetPhoto = null;
+                    } else if (stableGesture === 'OPEN') {
+                        STATE.mode = 'SCATTER';
+                        STATE.targetPhoto = null;
+                    }
+                }
+            }
+        }
+
+        function triggerFocusMode() {
+            const photos = particles.filter(p => p.type === 'PHOTO');
+            if(photos.length === 0) return;
+
+            STATE.mode = 'FOCUS';
+            // Pick random or last uploaded
+            STATE.targetPhoto = photos[Math.floor(Math.random()*photos.length)];
+        }
+
+        // --- 8. PHOTO UPLOAD LOGIC ---
+        function addPhoto(texture) {
+            // Find a random particle to replace
+            const idx = Math.floor(Math.random() * particles.length);
+            const p = particles[idx];
+
+            // Remove old mesh
+            particleGroup.remove(p.mesh);
+
+            // Create Photo Frame
+            const frameGeo = new THREE.BoxGeometry(2, 1.5, 0.1);
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0xFFD700, metalness: 1.0, roughness: 0.1 });
+            const imgMat = new THREE.MeshBasicMaterial({ map: texture });
+
+            const newMesh = new THREE.Mesh(frameGeo, [
+                frameMat, frameMat, frameMat, frameMat, imgMat, frameMat
+            ]);
+
+            newMesh.position.copy(p.treePos); // Place in tree
+            particleGroup.add(newMesh);
+
+            // Update Particle Object
+            p.mesh = newMesh;
+            p.type = 'PHOTO';
+
+            // UX: Auto focus on this new photo
+            STATE.mode = 'FOCUS';
+            STATE.targetPhoto = p;
+            gestureDisplay.innerText = "AUTO-FOCUS (UPLOAD)";
+        }
+
+        // Default "Christmas" Text Texture
+        function createTextTexture() {
+            const cvs = document.createElement('canvas');
+            cvs.width = 512; cvs.height = 384;
+            const ctx = cvs.getContext('2d');
+            ctx.fillStyle = '#220011';
+            ctx.fillRect(0,0,512,384);
+            ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 15;
+            ctx.strokeRect(10,10,492,364);
+            ctx.font = 'bold 70px Montserrat';
+            ctx.fillStyle = '#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
+            ctx.fillText('HOLIDAY', 256, 150);
+            ctx.fillText('MAGIC', 256, 230);
+            const tex = new THREE.CanvasTexture(cvs);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            addPhoto(tex);
+        }
+
+        // Event Listeners
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            const f = e.target.files[0];
+            if(!f) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                new THREE.TextureLoader().load(ev.target.result, (t) => {
+                    t.colorSpace = THREE.SRGBColorSpace;
+                    addPhoto(t);
+                });
+            };
+            reader.readAsDataURL(f);
+        });
+
+        // Start
+        initVision();
+        createTextTexture(); // Add one default photo
+        animate();
+
+    </script>
+</body>
+</html>
